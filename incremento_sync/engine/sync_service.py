@@ -868,7 +868,8 @@ def diagnostics(addon_dir: str, profile: str, query: Query | None, *, extra: dic
     section("Other devices", devices)
     section("What other devices report", reported)
     section("Recent log", lambda: read_log(addon_dir, profile) or ["(empty)"])
-    report = "\n".join(lines) + "\n"
+    # The log and the errors may name the hub's address: the report never does.
+    report = sync_health.without_addresses("\n".join(lines) + "\n")
     home = str(Path.home())
     if len(home) > 3:
         report = report.replace(home, "~").replace(home.replace("\\", "/"), "~")

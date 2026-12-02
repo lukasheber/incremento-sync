@@ -13,6 +13,7 @@ key, a pairing code, an address or a file's contents. Older versions ignore the 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -81,7 +82,19 @@ def _free_bytes(path: Path) -> int | None:
         return None
 
 
+_ADDRESSES = re.compile(
+    r"\[[0-9A-Fa-f:.%]+\](?::\d{1,5})?"                                    # [fe80::1]:8765
+    r"|\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b"                            # 192.168.1.5:8765
+    r"|(?<![0-9A-Za-z:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{1,4})*::[0-9A-Fa-f:]*[0-9A-Fa-f](?![0-9A-Za-z:])")  # fe80::1
+
+
+def without_addresses(text: str) -> str:
+    """``text`` with network addresses (a hub's, a computer's) replaced by "<address>", for what may be shared."""
+    return _ADDRESSES.sub("<address>", text)
+
+
 def _cut(text: str) -> str:
+    text = without_addresses(text)
     return text if len(text) <= MAX_TEXT_CHARS else text[:MAX_TEXT_CHARS - 1] + "…"
 
 

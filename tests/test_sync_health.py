@@ -181,3 +181,23 @@ def test_a_note_that_is_not_one_is_ignored(tmp_path):
     for junk in (b"not json", b"[]", json.dumps({"format": 1, "at": "x", "problems": "x"}).encode()):
         store.write(rel, junk)
         assert phone.id not in computer.health_of_others()
+
+
+def test_addresses_are_not_in_the_note_or_the_report(tmp_path, monkeypatch):
+    store = MemoryStore()
+    computer, phone = Device(tmp_path, "computer", store), Device(tmp_path, "phone", store)
+    computer.sync()
+
+    def unreachable(*args, **kwargs):
+        raise ValueError("Can't reach the sync hub at 100.78.202.115:8765 (timed out); also [fe80::1]:8765, 192.168.1.5")
+
+    monkeypatch.setattr(sync_service, "receive", unreachable)
+    with pytest.raises(ValueError):
+        phone.sync()
+    monkeypatch.undo()
+
+    note = computer.health_of_others()[phone.id].error
+    report = sync_service.diagnostics(phone.addon, "P", CARDS, store=store)
+    for text in (note, report, sync_health.read_local(phone.addon, "P").error):
+        assert "100.78.202.115" not in text and "fe80::1" not in text and "192.168.1.5" not in text, text
+    assert "Can't reach the sync hub at <address> (timed out)" in note
