@@ -113,6 +113,17 @@ def test_a_phone_that_synced_before_the_newest_changes_gets_them_at_its_next_syn
     """)
 
 
+def test_a_phone_that_cannot_take_some_changes_is_not_told_they_follow_at_its_next_sync():
+    # meenotek's phone refused two batches at every sync, while the window said the changes would follow.
+    _run(r"""
+        stuck = NS(name="pixel", seen=NOW - 300, changed=None, behind=30501, files_waiting=0)
+        lines = sync_dialog.status_lines("phone", status(PHONE, last_sync=NOW - 10, published=NOW - 10),
+                                         phones=[stuck], blocked=True, now=NOW)
+        assert lines == [("info", "pixel was last in touch 5 min ago. Some of this computer's changes can't "
+                                  "reach it: the message in red says why.")]
+    """)
+
+
 def test_changes_a_phone_sent_after_the_last_sync_here_are_on_their_way():
     _run(r"""
         lines = sync_dialog.status_lines("phone", status(PHONE, last_sync=NOW - 600, published=NOW - 900),

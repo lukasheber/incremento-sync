@@ -48,7 +48,14 @@ except ImportError:
     )
 
 EXCHANGE_DIR = ("IncrementoSync", "v1")
-MAX_PACK_BYTES = 8 * 1024 * 1024
+#: The largest pack or snapshot part a device takes in. It was 8 MB up to 0.3.5, and computers whose revisions are
+#: long (highlights, documents' text) published bigger packs, which every device then refused at every sync.
+MAX_PACK_BYTES = 64 * 1024 * 1024
+#: Packs and snapshot parts are written within this size (before compression), so devices on 0.3.5 or earlier,
+#: which take at most 8 MB, take them too. A single revision bigger than this goes in a pack of its own.
+PACK_TARGET_BYTES = 8 * 1024 * 1024
+#: Room left in a pack for what surrounds its revisions (format, library, device, epoch, sequence numbers).
+_PACK_HEADER_BYTES = 512
 MAX_PACK_REVISIONS = 2000
 MAX_PARENTS = 16
 MAX_DEVICE_FILE_BYTES = 4096
@@ -132,11 +139,28 @@ def _write_json_if_changed(store: Store, rel: str, value: Any) -> None:
 
 # --- Publication ---------------------------------------------------------------
 
+def _revision_of(row: tuple) -> dict[str, Any]:
+    rid, family, key, parents, seq, deleted, value, deps = row
+    return {"id": rid, "family": family, "key": key, "parents": json.loads(parents), "seq": seq,
+            "deleted": bool(deleted), "value": None if value is None else json.loads(value), "deps": json.loads(deps)}
+
+
+def encoded_size(revision: dict[str, Any]) -> int:
+    """The bytes ``revision`` takes in a pack or snapshot part, with the comma that separates it from the next."""
+    return len(canonical_json(revision).encode("utf-8")) + 1
+
+
+def fits(count: int, size: int, more: int, limit: int) -> bool:
+    """Whether a pack of ``count`` revisions taking ``size`` bytes has room for one more of ``more`` bytes, within
+    ``limit`` bytes and ``MAX_PACK_REVISIONS``. An empty pack always has room: a revision bigger than the limit goes
+    alone, and devices on this version take it up to ``MAX_PACK_BYTES``."""
+    if count == 0:
+        return True
+    return count < MAX_PACK_REVISIONS and _PACK_HEADER_BYTES + size + more <= limit
+
+
 def _pack_bytes(identity_library: str, device: str, epoch: int, rows: list[tuple]) -> bytes:
-    revisions = [{"id": rid, "family": family, "key": key, "parents": json.loads(parents), "seq": seq,
-                  "deleted": bool(deleted), "value": None if value is None else json.loads(value),
-                  "deps": json.loads(deps)}
-                 for rid, family, key, parents, seq, deleted, value, deps in rows]
+    revisions = [_revision_of(row) for row in rows]
     payload = {"format": SYNC_FORMAT, "library": identity_library, "device": device, "epoch": epoch,
                "first_seq": revisions[0]["seq"], "last_seq": revisions[-1]["seq"], "revisions": revisions}
     return canonical_json(payload).encode("utf-8")
@@ -188,11 +212,15 @@ def publish(conn: sqlite3.Connection, root: Path | Store, *, anki_usn: int | Non
         "FROM sync_outbox o JOIN sync_revisions r ON r.id = o.revision_id "
         "WHERE o.published_at IS NULL AND r.device = ? ORDER BY r.epoch, r.seq", (identity.device_id,)).fetchall()
     batches: list[tuple[int, list[tuple]]] = []
+    filled = 0
     for row in rows:
         epoch = row[8]
-        if not batches or batches[-1][0] != epoch or len(batches[-1][1]) >= MAX_PACK_REVISIONS:
+        size = encoded_size(_revision_of(row[:8]))
+        if not batches or batches[-1][0] != epoch or not fits(len(batches[-1][1]), filled, size, PACK_TARGET_BYTES):
             batches.append((epoch, []))
+            filled = 0
         batches[-1][1].append(row[:8])
+        filled += size
     to_send = {sha for row in rows for sha in json.loads(row[7]).get("blobs", [])}
     handled: set[str] = set()
     stopped = False

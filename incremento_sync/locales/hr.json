@@ -47,6 +47,7 @@
  "admin_sync_phone_address": "Ako mobitel ne može sam pronaći ovo računalo, njegova je adresa {address}.",
  "admin_sync_phone_address_code": "Ako mobitel ne može sam pronaći ovo računalo, upišite adresu iza koda: {code},{address}",
  "admin_sync_phone_behind": "{name} se sinkronizirao {when}. Najnovije promjene s ovog računala dobit će pri sljedećoj sinkronizaciji.",
+ "admin_sync_phone_blocked": "{name} se posljednji put javio {when}. Neke promjene s ovog računala ne mogu stići do njega: poruka u crvenom kaže zašto.",
  "admin_sync_phone_code_expired": "Kod je istekao. Zatražite novi za uparivanje mobitela.",
  "admin_sync_phone_code_left": "Vrijedi za jedan mobitel · preostalo {minutes}:{seconds:02d}",
  "admin_sync_phone_current": "{name} se sinkronizirao {when} i ima sve promjene s ovog računala.",

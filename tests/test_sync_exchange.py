@@ -317,6 +317,50 @@ def test_an_oversized_pack_is_rejected_before_it_is_parsed(devices, folder, monk
     assert any("size" in problem for problem in result.problems)
 
 
+def test_a_pack_bigger_than_earlier_versions_took_is_taken_in(devices, folder):
+    # Up to 0.3.5 every device refused packs over 8 MB, and computers with long highlights published bigger ones.
+    a, b = devices
+    payload = _valid_pack_payload(a, folder)
+    _forge_pack(folder, a, sync_capture.sync_identity(a).device_id, _encode(payload) + b" " * (9 * 1024 * 1024))
+
+    result = _receive(b, folder)
+
+    assert result.received == 1 and result.problems == []
+
+
+def _any_card(card_ids):
+    return {card: CardRef(card_id=card, note_id=card * 10, guid=f"guid-{card}", uploaded_usn=12) for card in card_ids}
+
+
+def test_packs_are_published_small_enough_for_devices_on_earlier_versions(devices, folder, monkeypatch):
+    a, b = devices
+    monkeypatch.setattr(sync_exchange, "PACK_TARGET_BYTES", 1500)
+    for card in range(1, 21):
+        _priority(a, card, float(card))
+    sync_capture.capture(a, sync_records.FAMILIES, _any_card, now=lambda: 1000)
+
+    result = _publish(a, folder)
+
+    packs = _packs(a, folder)
+    assert result.revisions_published == 20 and len(packs) > 1
+    assert all(pack.stat().st_size <= 1500 for pack in packs), [pack.stat().st_size for pack in packs]
+    received = _receive(b, folder)
+    assert received.received == 20 and received.problems == []
+
+
+def test_a_revision_bigger_than_a_pack_should_be_still_goes_in_a_pack_of_its_own(devices, folder, monkeypatch):
+    a, b = devices
+    monkeypatch.setattr(sync_exchange, "PACK_TARGET_BYTES", 10)
+    for card in (1, 2, 3):
+        _priority(a, card, float(card))
+    sync_capture.capture(a, sync_records.FAMILIES, _any_card, now=lambda: 1000)
+
+    result = _publish(a, folder)
+
+    assert (result.packs_written, result.revisions_published) == (3, 3)
+    assert _receive(b, folder).received == 3
+
+
 @pytest.mark.parametrize("name", ["notapack.txt", "1-2-3.pack", "000001-000000000001-xyz.pack",
                                   "000001-000000000001-" + "0" * 64 + ".pack.tmp"])
 def test_files_that_are_not_pack_names_are_ignored(devices, folder, name):

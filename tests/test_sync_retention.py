@@ -257,6 +257,27 @@ def test_snapshot_parts_are_compressed(tmp_path, folder):
     assert len(json.loads(gzip.decompress(data))["revisions"]) == 24
 
 
+def test_snapshot_parts_are_small_enough_for_devices_on_earlier_versions(tmp_path, folder, monkeypatch):
+    import gzip
+
+    import sync_snapshot
+
+    monkeypatch.setattr(sync_snapshot, "PACK_TARGET_BYTES", 1500)  # before compression
+    a = Device(tmp_path, "a", folder)
+    for card in range(1, 25):
+        a.set(card, float(card))
+    a.sync()
+
+    [manifest] = a.manifests()
+    parts = [(a.dir / "snapshots" / part["name"]).read_bytes()
+             for part in json.loads(manifest.read_text("utf-8"))["parts"]]
+    assert len(parts) > 1
+    assert all(len(gzip.decompress(part)) <= 1500 for part in parts)
+    late = Device(tmp_path, "late", folder)
+    late.sync()
+    assert [late.get(card) for card in range(1, 25)] == [float(card) for card in range(1, 25)]
+
+
 def test_a_snapshot_part_that_expands_beyond_the_limit_is_rejected(monkeypatch):
     import gzip
 

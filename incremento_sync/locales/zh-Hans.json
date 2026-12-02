@@ -44,6 +44,7 @@
  "admin_sync_phone_address": "如果手机找不到这台电脑，它的地址是 {address}。",
  "admin_sync_phone_address_code": "如果手机找不到这台电脑，请在数字码后输入地址：{code},{address}",
  "admin_sync_phone_behind": "{name} 于{when}同步。它会在下次同步时获得这台电脑的最新更改。",
+ "admin_sync_phone_blocked": "{name} 最后一次联系是在{when}。此电脑的部分更改无法到达该设备：红色消息说明了原因。",
  "admin_sync_phone_code_expired": "数字码已过期。获取新的数字码以配对手机。",
  "admin_sync_phone_code_left": "仅限一部手机 · 剩余 {minutes}:{seconds:02d}",
  "admin_sync_phone_current": "{name} 于{when}同步，已拥有这台电脑的全部更改。",

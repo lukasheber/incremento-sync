@@ -47,6 +47,7 @@
  "admin_sync_phone_address": "If the phone cannot find this computer by itself, its address is {address}.",
  "admin_sync_phone_address_code": "If the phone cannot find this computer by itself, type the address after the code: {code},{address}",
  "admin_sync_phone_behind": "{name} synced {when}. It gets this computer's newest changes the next time it syncs.",
+ "admin_sync_phone_blocked": "{name} was last in touch {when}. Some of this computer's changes can't reach it: the message in red says why.",
  "admin_sync_phone_code_expired": "The code expired. Get a new one to pair a phone.",
  "admin_sync_phone_code_left": "Good for one phone · {minutes}:{seconds:02d} left",
  "admin_sync_phone_current": "{name} synced {when} and has all of this computer's changes.",

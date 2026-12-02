@@ -165,11 +165,14 @@ def overview(inventory, *, target: str | None = None, counting: bool = False, sy
                     tiles=tiles, segments=[(tile.key, tile.count) for tile in tiles], left_out=left_out)
 
 
-def status_lines(mode: str, status, *, phones=(), activity=None, now: float | None = None) -> list[tuple[str, str]]:
+def status_lines(mode: str, status, *, phones=(), activity=None, blocked: bool = False,
+                 now: float | None = None) -> list[tuple[str, str]]:
     """What the window says about the sync, as (kind, text) lines; kinds are the keys of ``MARKS``.
 
     For a phone: whether each phone has this computer's newest changes (it synced after they were sent), whether
     the phone's newest changes are still on their way here, and anything waiting, to decide or that failed.
+    ``blocked``: an error says why changes cannot reach a phone (``health_lines``), so a phone without them is not
+    told they follow at its next sync.
     """
     now = time.time() if now is None else now
     syncing = bool(activity and activity.syncing)
@@ -185,6 +188,8 @@ def status_lines(mode: str, status, *, phones=(), activity=None, now: float | No
             waiting, behind = getattr(phone, "files_waiting", None), getattr(phone, "behind", None)
             if phone.seen is None:
                 lines.append(("info", t("admin_sync_phone_never", name=phone.name)))
+            elif blocked and (waiting or behind or (status.last_published and phone.seen < status.last_published)):
+                lines.append(("info", t("admin_sync_phone_blocked", name=phone.name, when=ago(phone.seen, now))))
             elif waiting:
                 lines.append(("busy", tn("admin_sync_phone_fetching", waiting, name=phone.name,
                                          when=ago(phone.seen, now))))
@@ -726,9 +731,10 @@ class SyncDialog(QDialog):
             phones = []
         else:
             phones = list(info.phones) if info else []
-            lines = status_lines(self._mode, status, phones=phones, activity=activity)
             # Why another device is not syncing comes from that device: it may be the only place it is said.
             troubles = health_lines(self._inventory)
+            lines = status_lines(self._mode, status, phones=phones, activity=activity,
+                                 blocked=any(kind == "error" for kind, _ in troubles))
             if troubles:
                 lines = [line for line in lines if line[1] != t("admin_sync_up_to_date")] + troubles
         self._phone_names = [phone.name for phone in phones]

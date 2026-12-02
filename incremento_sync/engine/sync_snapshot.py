@@ -22,7 +22,8 @@ try:
     from .sync_blobs import Budget, exchange_blob_present, put_exchange_blob
     from .sync_capture import sync_identity
     from .sync_exchange import (
-        MAX_PACK_BYTES, MAX_PACK_REVISIONS, PackError, _parse, decode_snapshot_part, library_rel, sha256_bytes,
+        MAX_PACK_BYTES, PACK_TARGET_BYTES, PackError, _parse, decode_snapshot_part, encoded_size,
+        fits, library_rel, sha256_bytes,
         ValueRefused, validate_revision,
     )
     from .sync_records import SYNC_FORMAT, Family, canonical_json
@@ -31,7 +32,8 @@ except ImportError:
     from sync_blobs import Budget, exchange_blob_present, put_exchange_blob  # type: ignore[no-redef]
     from sync_capture import sync_identity  # type: ignore[no-redef]
     from sync_exchange import (  # type: ignore[no-redef]
-        MAX_PACK_BYTES, MAX_PACK_REVISIONS, PackError, _parse, decode_snapshot_part, library_rel, sha256_bytes,
+        MAX_PACK_BYTES, PACK_TARGET_BYTES, PackError, _parse, decode_snapshot_part, encoded_size,
+        fits, library_rel, sha256_bytes,
         ValueRefused, validate_revision,
     )
     from sync_store import Store, StoreError, as_store  # type: ignore[no-redef]
@@ -148,8 +150,7 @@ def write_snapshot(conn: sqlite3.Connection, root: Path | Store, *, now: float,
     snapshot_id = f"{int(_meta(conn, 'snapshot_seq')) + 1:012d}"
     folder = f"{library_rel(identity.library_id)}/devices/{identity.device_id}/snapshots"
     parts = []
-    for index, start in enumerate(range(0, len(revisions), MAX_PACK_REVISIONS) or [0]):
-        chunk = revisions[start:start + MAX_PACK_REVISIONS]
+    for index, chunk in enumerate(_chunks(revisions)):
         # Compressed deterministically (mtime 0): the same view gives the same bytes and name.
         data = gzip.compress(canonical_json({
             "format": SYNC_FORMAT, "library": identity.library_id, "device": identity.device_id,
@@ -171,6 +172,21 @@ def write_snapshot(conn: sqlite3.Connection, root: Path | Store, *, now: float,
     _set_meta(conn, "snapshot_progress", str(sum(seq for epochs in receipts.values() for seq in epochs.values())))
     _set_meta(conn, "snapshot_at", str(now))
     return snapshot_id
+
+
+def _chunks(revisions: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """The snapshot's parts: in order, each within ``PACK_TARGET_BYTES`` before compression, so devices on 0.3.5 or
+    earlier take them too. An empty snapshot still has one (empty) part."""
+    chunks: list[list[dict[str, Any]]] = [[]]
+    filled = 0
+    for revision in revisions:
+        size = encoded_size(revision)
+        if not fits(len(chunks[-1]), filled, size, PACK_TARGET_BYTES):
+            chunks.append([])
+            filled = 0
+        chunks[-1].append(revision)
+        filled += size
+    return chunks
 
 
 # --- Reading ---------------------------------------------------------------------
