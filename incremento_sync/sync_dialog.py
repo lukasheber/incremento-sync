@@ -227,6 +227,37 @@ def status_lines(mode: str, status, *, phones=(), activity=None, now: float | No
     return lines
 
 
+#: How each issue another device notes of its last sync shows: its kind (a key of MARKS) and its message.
+PEER_ISSUES = {
+    "failed": ("error", "admin_sync_peer_failed"),
+    "skipped": ("error", "admin_sync_peer_skipped"),
+    "incomplete": ("warn", "admin_sync_peer_incomplete"),
+    "refused": ("warn", "admin_sync_peer_refused"),
+    "low_storage": ("warn", "admin_sync_peer_low_storage"),
+}
+
+
+def health_lines(inventory) -> list[tuple[str, str]]:
+    """Why other devices are not syncing, from the notes they left of their last sync, and this computer's
+    published batches they cannot take in, as (kind, text) lines like ``status_lines``."""
+    if inventory is None:
+        return []
+    lines: list[tuple[str, str]] = []
+    if getattr(inventory, "oversized", 0):
+        lines.append(("error", tn("admin_sync_oversized", inventory.oversized)))
+    for name, health in getattr(inventory, "health", ()):
+        for issue, details in health.issues():
+            if issue not in PEER_ISSUES:
+                continue
+            kind, message = PEER_ISSUES[issue]
+            values = {"name": name or t("admin_sync_other_device"), **details}
+            if "free" in values:
+                values["free"] = size_text(values["free"])
+            count = values.pop("count", None)
+            lines.append((kind, t(message, **values) if count is None else tn(message, count, **values)))
+    return lines
+
+
 def lines_html(lines: list[tuple[str, str]]) -> str:
     rows = []
     for kind, text in lines:
@@ -696,6 +727,10 @@ class SyncDialog(QDialog):
         else:
             phones = list(info.phones) if info else []
             lines = status_lines(self._mode, status, phones=phones, activity=activity)
+            # Why another device is not syncing comes from that device: it may be the only place it is said.
+            troubles = health_lines(self._inventory)
+            if troubles:
+                lines = [line for line in lines if line[1] != t("admin_sync_up_to_date")] + troubles
         self._phone_names = [phone.name for phone in phones]
         errors = [text for kind, text in lines if kind == "error"]
         self._error.setText("\n".join(errors))

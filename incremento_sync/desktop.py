@@ -103,6 +103,7 @@ def enable() -> None:
         tooltip(f"Incremento Sync is off: {error}")
         return
     _incremento, _addon_dir = found, os.path.dirname(os.path.abspath(found.__file__))
+    _describe_device()
     _add_menu()
     _hook(gui_hooks.profile_did_open, _start_schedule)
     _hook(gui_hooks.sync_did_finish, _after_ankiweb)
@@ -112,6 +113,19 @@ def enable() -> None:
     loader.on_disable(_stop_phone)
     if mw.col is not None:  # switched on while a profile is open
         _start_schedule()
+
+
+def _describe_device() -> None:
+    """What this computer runs, in the note it leaves of each sync for the other devices (sync_health)."""
+    import platform
+
+    from .version import VERSION
+
+    try:
+        loader.module("sync_health").set_about({"Add-on": VERSION, "Incremento": _incremento_version(),
+                                                "Anki": _anki_version(), "System": platform.platform()})
+    except Exception:  # only a description: never stops sync from starting
+        pass
 
 
 def _hook(hook, callback) -> None:
@@ -308,7 +322,16 @@ def _by_name(inventory, owners: dict | None):
         known = best.get(name)
         if known is None or delivery.have + delivery.fetching > known.have + known.fetching:
             best[name] = delivery
-    return dataclasses.replace(inventory, deliveries=tuple(sorted(best.items())))
+    # What each device noted of its last sync, under the same name: for a phone paired again, its newest note.
+    newest: dict[str, object] = {}
+    for device, health in getattr(inventory, "health", ()):
+        name = "" if owners is None else owners.get(device)
+        if name is None:
+            continue
+        if name not in newest or health.at > newest[name].at:
+            newest[name] = health
+    return dataclasses.replace(inventory, deliveries=tuple(sorted(best.items())),
+                               health=tuple(sorted(newest.items(), key=lambda item: item[0])))
 
 
 @dataclass(frozen=True)

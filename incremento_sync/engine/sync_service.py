@@ -47,6 +47,7 @@ try:
     from .sync_http import HttpStore, Pairing
     from .sync_store import LocalStore, Store, StoreError, as_store
     from .sync_records import FAMILIES, Family, record_hash
+    from . import sync_health
 except ImportError:
     import paths as _paths  # type: ignore[no-redef]
     import sync_paths  # type: ignore[no-redef]
@@ -75,6 +76,7 @@ except ImportError:
     from sync_http import HttpStore, Pairing  # type: ignore[no-redef]
     from sync_store import LocalStore, Store, StoreError, as_store  # type: ignore[no-redef]
     from sync_records import FAMILIES, Family, record_hash  # type: ignore[no-redef]
+    import sync_health  # type: ignore[no-redef]
 
 
 #: Write a snapshot after this many revisions published or integrated since the last one ...
@@ -119,6 +121,10 @@ class SyncReport:
     files_to_send: int = 0
     bytes_to_send: int = 0
     files_to_receive: int = 0
+    #: Batches of other devices not taken in: refused (too big, or not valid), and waiting as they do not match
+    #: their name yet. Both stop everything after them from that device.
+    rejected_packs: int = 0
+    incomplete_packs: int = 0
 
 
 @dataclass(frozen=True)
@@ -542,6 +548,8 @@ def _captured(report: SyncReport, result: Any) -> None:
 def _receive(report: SyncReport, result: Any) -> None:
     report.received += result.received
     report.problems += result.problems
+    report.rejected_packs += result.rejected
+    report.incomplete_packs += result.incomplete
 
 
 def _apply(report: SyncReport, result: Any) -> None:
@@ -570,21 +578,42 @@ def sync_now(addon_dir: str, profile: str, query: Query, *, is_current: Callable
         log(addon_dir, profile, f"sync started ({'publish only' if publish_only else 'full'}, with {_where(folder)})")
         ensure_device_binding(addon_dir, profile)
         owned = store is None
+        target: Store | None = None
         try:
             target = store if store is not None else store_for(addon_dir, profile, folder)
             try:
                 report = _run(addon_dir, profile, target, query, is_current, now, publish_only=publish_only,
                               budget=Budget(budget_seconds), progress=_listener(on_progress))
+                if not publish_only:
+                    _note_health(conn, addon_dir, profile, target, report=report, now=now)
+            except Exception as exc:
+                # The library may still be reachable (a full disk here, a value that cannot be read): say why there.
+                reachable = not isinstance(exc, (StoreError, ConnectionError, TimeoutError))
+                _note_health(conn, addon_dir, profile, target if reachable else None, error=exc, now=now)
+                raise
             finally:
                 if owned and hasattr(target, "close"):
                     target.close()
         except Exception as exc:
+            if target is None:  # the library could not even be opened
+                _note_health(conn, addon_dir, profile, None, error=exc, now=now)
             log(addon_dir, profile, f"sync failed: {type(exc).__name__}: {exc}\n{traceback.format_exc().rstrip()}")
             raise
         log(addon_dir, profile, "sync finished: " + _summary(report))
         return report
     finally:
         lock.release()
+
+
+def _note_health(conn: Any, addon_dir: str, profile: str, target: Store | None, *, report: SyncReport | None = None,
+                 error: BaseException | None = None, now: Callable[[], float] = time.time) -> None:
+    """Leave the note of this sync for this device's screens and, through ``target``, for the other devices."""
+    try:
+        identity = sync_identity(conn)
+    except Exception:
+        identity = None
+    sync_health.record(conn, addon_dir, profile, target, library_id=identity.library_id if identity else None,
+                       device_id=identity.device_id if identity else None, report=report, error=error, now=now())
 
 
 def _where(folder: str) -> str:
@@ -605,6 +634,8 @@ def _summary(report: SyncReport) -> str:
         parts.insert(0, f"stopped: {report.skipped}")
     if report.more:
         parts.append("more to do")
+    if report.rejected_packs or report.incomplete_packs:
+        parts.append(f"batches skipped {report.rejected_packs}, incomplete {report.incomplete_packs}")
     if report.problems:
         parts.append(f"{len(report.problems)} problem(s): " + "; ".join(report.problems[:5]))
     return ", ".join(parts)
@@ -684,6 +715,10 @@ class Inventory:
     left_out: tuple[tuple[str, str], ...] = ()
     #: (device id, Delivery) for each other device that says what it has taken in.
     deliveries: tuple[tuple[str, Delivery], ...] = ()
+    #: (device id, sync_health.Health) for each other device that left a note of its last sync.
+    health: tuple[tuple[str, Any], ...] = ()
+    #: This device's published batches that every receiver refuses as too big.
+    oversized: int = 0
 
 
 def inventory(addon_dir: str, profile: str, query: Query, *, store: Store | None = None) -> Inventory:
@@ -723,11 +758,34 @@ def inventory(addon_dir: str, profile: str, query: Query, *, store: Store | None
         fetching = min(waiting, len(ready))
         have = min(known, len(ready) - fetching)
         deliveries.append((device, Delivery(have, fetching, len(ready) - have - fetching)))
-    return Inventory(found=sum(counts.values()), left_out=tuple(left_out), deliveries=tuple(deliveries), **counts)
+    notes, oversized = library_notes(addon_dir, profile, store=store)
+    return Inventory(found=sum(counts.values()), left_out=tuple(left_out), deliveries=tuple(deliveries),
+                     health=tuple(sorted(notes.items())), oversized=len(oversized), **counts)
+
+
+def library_notes(addon_dir: str, profile: str, *, store: Store | None = None) -> tuple[dict[str, Any], list[str]]:
+    """What the other devices noted of their last sync (``sync_health.Health`` by device id), and this device's
+    published batches that every receiver refuses as too big. Nothing when the library cannot be reached."""
+    conn = get_connection(addon_dir, profile)
+    identity = sync_identity(conn)
+    label = _meta(conn, "folder")
+    if identity is None or label is None:
+        return {}, []
+    try:
+        owned = store is None
+        target = store if store is not None else store_for(addon_dir, profile, label)
+        try:
+            return (sync_health.read_peers(target, identity.library_id, identity.device_id),
+                    sync_health.oversized_own(target, identity.library_id, identity.device_id))
+        finally:
+            if owned and hasattr(target, "close"):
+                target.close()
+    except (StoreError, OSError, SyncSetupError):
+        return {}, []
 
 
 def diagnostics(addon_dir: str, profile: str, query: Query | None, *, extra: dict[str, Any] | None = None,
-                now: float | None = None) -> str:
+                now: float | None = None, store: Store | None = None) -> str:
     """A plain-text report of this device's sync, to save and send for help.
 
     It holds counts, file names and the recent log; never keys, pairing codes or the contents of a file. Paths
@@ -757,7 +815,7 @@ def diagnostics(addon_dir: str, profile: str, query: Query | None, *, extra: dic
     def files() -> list[str]:
         if query is None:
             return ["(no collection open)"]
-        found = inventory(addon_dir, profile, query)
+        found = inventory(addon_dir, profile, query, store=store)
         out = [f"Documents and files found: {found.found}", f"Ready to sync: {found.ready}",
                f"Being prepared: {found.preparing}", f"No file on this device: {found.missing}",
                f"Too big to sync: {found.too_big}"]
@@ -780,15 +838,35 @@ def diagnostics(addon_dir: str, profile: str, query: Query | None, *, extra: dic
         out += [f"  {why}" for why in refused[:LEFT_OUT_NAMED]]
         return out
 
+    notes: dict[str, Any] = {}
+
     def devices() -> list[str]:
-        peers = peer_progress(addon_dir, profile)
-        return [f"{device}: {peer.behind} changes behind, {peer.files_waiting} files waiting"
-                for device, peer in sorted(peers.items())] or ["(none heard from yet)"]
+        peers = peer_progress(addon_dir, profile, store=store)
+        found, oversized = library_notes(addon_dir, profile, store=store)
+        notes.update(found)
+        out = [f"{device}: {peer.behind} changes behind, {peer.files_waiting} files waiting"
+               for device, peer in sorted(peers.items())] or ["(none heard from yet)"]
+        out.append(f"Published batches other devices refuse (too big): {len(oversized)}")
+        out += [f"  {name}" for name in oversized[:LEFT_OUT_NAMED]]
+        return out
+
+    def own() -> list[str]:
+        health = sync_health.read_local(addon_dir, profile)
+        return sync_health.describe(health) if health is not None else ["(no sync noted yet)"]
+
+    def reported() -> list[str]:
+        out = []
+        for device, health in sorted(notes.items()):
+            out += [f"{device}: {line}" if index == 0 else f"  {line}"
+                    for index, line in enumerate(sync_health.describe(health))]
+        return out or ["(none: other devices run an older version, or have not synced since)"]
 
     section("Sync", state)
+    section("This device's last sync", own)
     section("Documents and files on this device", files)
     section("Changes", changes)
     section("Other devices", devices)
+    section("What other devices report", reported)
     section("Recent log", lambda: read_log(addon_dir, profile) or ["(empty)"])
     report = "\n".join(lines) + "\n"
     home = str(Path.home())

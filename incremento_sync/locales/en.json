@@ -127,5 +127,15 @@
  "admin_sync_tile_cannot": "Can't sync",
  "admin_sync_tile_cannot_hint": "Missing on this computer, or over 512 MB.",
  "admin_sync_cannot_missing": "Not on this computer: {names}",
- "admin_sync_cannot_too_big": "Over 512 MB: {names}"
+ "admin_sync_cannot_too_big": "Over 512 MB: {names}",
+ "admin_sync_peer_failed": "{name} could not finish its last sync: {why}",
+ "admin_sync_peer_skipped": "{name} can't take in changes from this computer: it skipped {count} batches of them ({why}). Everything after them waits.",
+ "admin_sync_peer_skipped_one": "{name} can't take in changes from this computer: it skipped a batch of them ({why}). Everything after it waits.",
+ "admin_sync_peer_incomplete": "{name} is waiting for {count} batches of changes that don't match their names yet. If this lasts, use Save log… and send it to us.",
+ "admin_sync_peer_incomplete_one": "{name} is waiting for a batch of changes that doesn't match its name yet. If this lasts, use Save log… and send it to us.",
+ "admin_sync_peer_refused": "{name} refused {count} batches of changes for good in an earlier sync.",
+ "admin_sync_peer_refused_one": "{name} refused a batch of changes for good in an earlier sync.",
+ "admin_sync_peer_low_storage": "{name} has only {free} of storage left: documents may not fit.",
+ "admin_sync_oversized": "{count} batches of changes this computer published are too big for other devices to take in.",
+ "admin_sync_oversized_one": "A batch of changes this computer published is too big for other devices to take in."
 }

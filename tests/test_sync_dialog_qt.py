@@ -672,3 +672,48 @@ def test_a_phone_that_syncs_is_counted_again_at_once_and_nothing_left_is_called_
         dialog.refresh()
         assert len(controller.asked) == 2  # nothing new: no count
     """)
+
+
+def test_why_another_device_is_not_syncing_is_said_from_the_note_it_left():
+    _run(r"""
+        from sync_health import Health
+        from sync_service import Delivery, Inventory
+
+        failed = Health(at=1, error="OSError: [Errno 28] No space left on device")
+        skipped = Health(at=1, skipped=2, problems=("abc/000001-000000000001-ff.pack: size exceeds 8388608 bytes",))
+        low = Health(at=1, free_bytes=100 * 1024 * 1024, incomplete=1)
+        lines = sync_dialog.health_lines(Inventory(found=1, health=(("Pixel", failed), ("Tab", skipped), ("Old", low)),
+                                                   oversized=1))
+        assert lines == [
+            ("error", "A batch of changes this computer published is too big for other devices to take in."),
+            ("error", "Pixel could not finish its last sync: OSError: [Errno 28] No space left on device"),
+            ("error", "Tab can't take in changes from this computer: it skipped 2 batches of them "
+                      "(abc/000001-000000000001-ff.pack: size exceeds 8388608 bytes). Everything after them waits."),
+            ("warn", "Old is waiting for a batch of changes that doesn't match its name yet. If this lasts, use Save log… "
+                     "and send it to us."),
+            ("warn", "Old has only 100.0 MB of storage left: documents may not fit."),
+        ], lines
+        # Through a folder, the other device has no name.
+        assert sync_dialog.health_lines(Inventory(health=(("", failed),)))[0][1].startswith("the other device could not")
+        assert sync_dialog.health_lines(Inventory(health=(("Pixel", Health(at=1)),))) == []
+        assert sync_dialog.health_lines(None) == []
+    """)
+
+
+def test_a_phone_that_cannot_sync_shows_why_in_the_banner_and_is_not_called_up_to_date():
+    _run(r"""
+        from sync_health import Health
+        from sync_service import Delivery, Inventory
+
+        class Counting(Controller):
+            asked = []
+            def inventory(self, done):
+                self.asked.append(done)
+
+        controller = Counting(folder=PHONE, phones=[phone(seen=NOW)], last_sync=NOW, published=NOW - 60)
+        dialog = sync_dialog.SyncDialog("Main", controller)
+        controller.asked[0](Inventory(found=2, ready=2, deliveries=(("pixel", Delivery(0, 0, 2)),),
+                                      health=(("pixel", Health(at=1, error="OSError: disk full")),)))
+        assert shown(dialog._error) and "pixel could not finish its last sync: OSError: disk full" in dialog._error.text()
+        assert "up to date" not in dialog._status.text()
+    """)

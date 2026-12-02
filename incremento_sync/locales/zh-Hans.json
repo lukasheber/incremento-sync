@@ -120,5 +120,11 @@
  "admin_sync_tile_cannot": "无法同步",
  "admin_sync_tile_cannot_hint": "此电脑上缺失，或超过 512 MB。",
  "admin_sync_cannot_missing": "不在此电脑上：{names}",
- "admin_sync_cannot_too_big": "超过 512 MB：{names}"
+ "admin_sync_cannot_too_big": "超过 512 MB：{names}",
+ "admin_sync_peer_failed": "{name} 未能完成上次同步：{why}",
+ "admin_sync_peer_skipped": "{name} 无法接收此电脑的更改：跳过了 {count} 批更改（{why}）。其后的所有更改都在等待。",
+ "admin_sync_peer_incomplete": "{name} 正在等待 {count} 批与其名称尚不相符的更改。如果持续如此，请使用“保存日志…”并发送给我们。",
+ "admin_sync_peer_refused": "{name} 在之前的同步中永久拒绝了 {count} 批更改。",
+ "admin_sync_peer_low_storage": "{name} 仅剩 {free} 存储空间：文档可能放不下。",
+ "admin_sync_oversized": "此电脑发布的 {count} 批更改过大，其他设备无法接收。"
 }

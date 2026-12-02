@@ -254,3 +254,25 @@ def test_the_counts_are_given_by_the_name_each_phone_was_paired_as():
         desktop._Controller("P").inventory(counted.append)
         assert counted[0].deliveries == (("", Delivery(4, 1, 0)),), counted[0].deliveries
     """)
+
+
+def test_what_a_phone_noted_of_its_last_sync_is_shown_under_its_paired_name():
+    _run(r"""
+        import sync_service
+        from sync_health import Health
+        from sync_service import Inventory
+        class Done:
+            def __init__(self, task): self.value = task()
+            def result(self): return self.value
+        desktop.mw.taskman = types.SimpleNamespace(run_in_background=lambda task, done: done(Done(task)))
+        controller.start_phone()
+        desktop._phone.owners = lambda: {"dev-old": "pixel", "dev-new": "pixel"}
+        old, new = Health(at=10, error="old trouble"), Health(at=20, error="disk full")
+        sync_service.inventory = lambda *a, **kw: Inventory(found=1, health=(
+            ("dev-new", new), ("dev-old", old), ("stranger", Health(at=30, error="not ours"))))
+        counted = []
+        controller.inventory(counted.append)
+        # A phone paired again keeps its newest note; a device no paired phone owns is left out.
+        assert counted[0].health == (("pixel", new),), counted[0].health
+        controller.disable()
+    """)

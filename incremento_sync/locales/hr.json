@@ -127,5 +127,15 @@
  "admin_sync_tile_cannot": "Ne može se sinkronizirati",
  "admin_sync_tile_cannot_hint": "Nedostaje na ovom računalu ili je veće od 512 MB.",
  "admin_sync_cannot_missing": "Nije na ovom računalu: {names}",
- "admin_sync_cannot_too_big": "Veće od 512 MB: {names}"
+ "admin_sync_cannot_too_big": "Veće od 512 MB: {names}",
+ "admin_sync_peer_failed": "{name} nije mogao dovršiti zadnju sinkronizaciju: {why}",
+ "admin_sync_peer_skipped": "{name} ne može preuzeti promjene s ovog računala: preskočio je {count} skupova promjena ({why}). Sve nakon njih čeka.",
+ "admin_sync_peer_skipped_one": "{name} ne može preuzeti promjene s ovog računala: preskočio je jedan skup promjena ({why}). Sve nakon njega čeka.",
+ "admin_sync_peer_incomplete": "{name} čeka {count} skupova promjena koji još ne odgovaraju svojim nazivima. Ako to potraje, odaberite Spremi zapisnik… i pošaljite nam ga.",
+ "admin_sync_peer_incomplete_one": "{name} čeka jedan skup promjena koji još ne odgovara svojem nazivu. Ako to potraje, odaberite Spremi zapisnik… i pošaljite nam ga.",
+ "admin_sync_peer_refused": "{name} je u ranijoj sinkronizaciji trajno odbio {count} skupova promjena.",
+ "admin_sync_peer_refused_one": "{name} je u ranijoj sinkronizaciji trajno odbio jedan skup promjena.",
+ "admin_sync_peer_low_storage": "{name} ima samo {free} slobodnog prostora: dokumenti možda neće stati.",
+ "admin_sync_oversized": "{count} skupova promjena koje je ovo računalo objavilo preveliko je da bi ih drugi uređaji preuzeli.",
+ "admin_sync_oversized_one": "Jedan skup promjena koji je ovo računalo objavilo prevelik je da bi ga drugi uređaji preuzeli."
 }
